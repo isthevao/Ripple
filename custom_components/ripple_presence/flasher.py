@@ -21,6 +21,7 @@ SUB_HDR = struct.Struct('<HI')
 HEADER_STRING = b'Telink OTA Image'
 FILE_VERSION = 0xFFFFFFFF
 MAX_IMAGE_TYPE = 0xFFBF  # higher values are ZCL wildcards / security credentials
+TELINK_MANUFACTURER_CODE = 0x1141  # what tuya-zigbee-switch (Telink SDK) puts in its OTA preamble
 BIN_RE = re.compile(r'^Ripple-v(\d+)\.(\d+)\.(\d+)\.bin$')
 FW_DIR = ('ripple', 'firmware')
 CACHE_SUBDIR = 'cache'
@@ -375,7 +376,7 @@ class Z2MFlasher(Flasher):
         return self.core.shown_model(ieee)
 
     async def _ask_query(self, ieee):
-        """The OTA client attributes of the device; for a stock board the table's ids if the device does not say."""
+        """The OTA client attributes of the device; else the table's ids for the stock or flashed (tzs) firmware."""
         try:
             got = await self.core.plain_read(ieee, 'genOta', ['manufacturerId', 'imageTypeId'],
                                              options={'direction': 1}, timeout=QUERY_READ_S)
@@ -392,6 +393,11 @@ class Z2MFlasher(Flasher):
         if b.get('how') == 'stock' and isinstance(b.get('stock_manufacturer_id'), int) \
                 and isinstance(b.get('stock_image_type'), int):
             return SimpleNamespace(manufacturer_code=b['stock_manufacturer_id'], image_type=b['stock_image_type'])
+        # tuya-zigbee-switch leaves imageTypeId at the SDK's idle 0xFFFF but only takes an image whose type equals
+        # its build's firmware_image_type, so a flashed board uses the table's value.
+        if b.get('how') == 'flashed' and isinstance(b.get('firmware_image_type'), int):
+            code = manuf if isinstance(manuf, int) and 0 <= manuf < 0xFFFF else TELINK_MANUFACTURER_CODE
+            return SimpleNamespace(manufacturer_code=code, image_type=b['firmware_image_type'])
         raise FlashError('the device did not report a valid OTA manufacturer code and image type')
 
     async def _ota(self, ieee, data):

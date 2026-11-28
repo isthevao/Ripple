@@ -204,6 +204,7 @@ def make(core):
 
 BOARD = {'key': 'SWITCH_INDUAL_TOUCH_TS0002', 'how': 'stock', 'config_str': 'ptjcjise;TS0002-IND-T;LD4i;',
          'device_type': 'router', 'stock_manufacturer_id': 4417, 'stock_image_type': 54179}
+FLASHED = {**BOARD, 'how': 'flashed', 'firmware_image_type': 43510}
 
 
 @mock.patch.object(fl, 'POLL_S', 0)
@@ -259,6 +260,30 @@ class Z2MFlasherTests(unittest.IsolatedAsyncioTestCase):
         f, files = make(core)
         await f._install(IEEE, BOARD)
         self.assertEqual(files.asked, (4417, 54179))
+        self.assertIn('ota', [c[0] for c in core.calls])
+
+    async def test_flashed_wildcard_uses_the_tzs_image_type(self):
+        core = FakeCore()
+        core.ota = {'manufacturerId': 4417, 'imageTypeId': 0xFFFF}
+        f, _ = make(core)
+        f._board = FLASHED
+        q = await f._ask_query(IEEE)
+        self.assertEqual((q.manufacturer_code, q.image_type), (4417, 43510))
+
+    async def test_flashed_without_ids_uses_the_telink_code(self):
+        core = FakeCore()
+        core.ota = {}
+        f, _ = make(core)
+        f._board = FLASHED
+        q = await f._ask_query(IEEE)
+        self.assertEqual((q.manufacturer_code, q.image_type), (0x1141, 43510))
+
+    async def test_flashed_wildcard_device_installs_with_tzs_ids(self):
+        core = FakeCore()
+        core.ota = {'manufacturerId': 4417, 'imageTypeId': 0xFFFF}
+        f, files = make(core)
+        await f._install(IEEE, FLASHED)
+        self.assertEqual(files.asked, (4417, 43510))
         self.assertIn('ota', [c[0] for c in core.calls])
 
     async def test_query_prefers_the_device(self):
